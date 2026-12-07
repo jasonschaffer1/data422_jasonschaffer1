@@ -1,0 +1,216 @@
+# Chart Visualizzation Data 422
+import pandas as pd 
+import numpy as np 
+import matplotlib.pyplot as plt 
+import seaborn as sns 
+
+import os
+os.chdir('/Users/mybinhngo/Desktop/DATA 422')
+# Set style for better-looking charts
+sns.set_style("whitegrid")
+plt.rcParams['figure.dpi'] = 100
+
+
+#Clean and Transpose EPA Data
+epa_raw = pd.read_excel('/Users/mybinhngo/Desktop/DATA 422/Table ES-2.xlsx')
+
+# Transpose: years become rows
+epa_t = epa_raw.set_index('Gas/Source').T
+epa_t.index.name = 'Year'
+epa_t = epa_t.reset_index()
+
+keep_cols = ['Year', 'CO2', 'CH4', 'N2O', 'HFCs', 'PFCs', 'SF6', 'NF3',
+             'Total Emissions', 'Net Emissions (Sources and Sinks)']
+
+epa_t = epa_t[[c for c in keep_cols if c in epa_t.columns]]
+
+# Convert Year to int
+epa_t['Year'] = pd.to_numeric(epa_t['Year'], errors='coerce')
+epa_t = epa_t.dropna(subset=['Year'])
+epa_t['Year'] = epa_t['Year'].astype(int)
+
+# Convert all other columns to numeric (blanks -> NaN)
+for col in epa_t.columns:
+    if col != 'Year':
+        epa_t[col] = pd.to_numeric(epa_t[col], errors='coerce')
+
+# Filter to 1990-2014
+epa_t = epa_t[(epa_t['Year'] >= 1990) & (epa_t['Year'] <= 2014)]
+
+print("EPA shape:", epa_t.shape)
+print(epa_t[['Year', 'CO2', 'CH4', 'N2O', 'Total Emissions']].head())
+
+#Clean NASA Temperature Data
+# Load NASA data — skip the first row (title)
+print("Loading NASA data...")
+
+nasa = pd.read_excel('/Users/mybinhngo/Desktop/DATA 422/Surface Temperature Analysis.xlsx',
+                     skiprows=1)
+nasa.columns = ['Year'] + list(nasa.columns[1:])
+nasa.columns = [str(c).strip() for c in nasa.columns]
+
+nasa_annual = nasa[['Year', 'J-D']].rename(columns={'J-D': 'Temp_Anomaly'})
+nasa_annual['Year'] = pd.to_numeric(nasa_annual['Year'], errors='coerce')
+nasa_annual['Temp_Anomaly'] = pd.to_numeric(nasa_annual['Temp_Anomaly'], errors='coerce')
+nasa_annual = nasa_annual.dropna()
+nasa_annual = nasa_annual[(nasa_annual['Year'] >= 1990) & (nasa_annual['Year'] <= 2014)]
+
+print("NASA shape:", nasa_annual.shape)
+
+# STEP 3: JOIN THE DATASETS
+joined = pd.merge(epa_t, nasa_annual, on='Year', how='inner')
+
+print("Joined shape:", joined.shape)
+print(joined.head())
+
+# Save
+joined.to_csv('joined_emissions_temp.csv', index=False)
+
+# STEP 4: DESCRIPTIVE STATISTICS TABLES
+print("\n" + "=" * 70)
+print("TABLE 1A: EPA Descriptive Stats (Before Join)")
+print("=" * 70)
+
+epa_cols = ['CO2', 'CH4', 'N2O', 'Total Emissions']
+epa_stats = epa_t[epa_cols].describe().T
+epa_stats = epa_stats[['count', 'mean', 'std', 'min', '25%', '50%', '75%', 'max']]
+epa_stats.columns = ['Count', 'Mean', 'Std', 'Min', '25%', 'Median', '75%', 'Max']
+print(epa_stats.round(2))
+epa_stats.to_csv('table1a_epa_stats.csv')
+
+print("\n" + "=" * 70)
+print("TABLE 1B: NASA Descriptive Stats (Before Join)")
+print("=" * 70)
+
+nasa_stats = nasa_annual['Temp_Anomaly'].describe().to_frame().T
+nasa_stats = nasa_stats[['count', 'mean', 'std', 'min', '25%', '50%', '75%', 'max']]
+nasa_stats.index = ['Temperature Anomaly (C)']
+nasa_stats.columns = ['Count', 'Mean', 'Std', 'Min', '25%', 'Median', '75%', 'Max']
+print(nasa_stats.round(3))
+nasa_stats.to_csv('table1b_nasa_stats.csv')
+
+print("\n" + "=" * 70)
+print("TABLE 2: Joined Descriptive Stats (After Join)")
+print("=" * 70)
+
+joined_cols = ['CO2', 'CH4', 'N2O', 'Total Emissions', 'Temp_Anomaly']
+joined_stats = joined[joined_cols].describe().T
+joined_stats = joined_stats[['count', 'mean', 'std', 'min', '25%', '50%', '75%', 'max']]
+joined_stats.columns = ['Count', 'Mean', 'Std', 'Min', '25%', 'Median', '75%', 'Max']
+print(joined_stats.round(2))
+joined_stats.to_csv('table2_joined_stats.csv')
+
+# STEP 5: Chart
+# Chart 1:"Histogram"
+plt.figure(figsize=(10, 6))
+plt.hist(nasa_annual['Temp_Anomaly'], bins=10, edgecolor='black', color='steelblue')
+plt.xlabel('Temperature Anomaly (C)', fontsize=12)
+plt.ylabel('Frequency', fontsize=12)
+plt.title('Distribution of Annual Global Temperature Anomalies (1990-2014)', fontsize=14)
+plt.axvline(nasa_annual['Temp_Anomaly'].mean(), color='red', linestyle='--',
+            label=f"Mean = {nasa_annual['Temp_Anomaly'].mean():.2f}C")
+plt.legend()
+plt.tight_layout()
+plt.savefig('chart1_histogram_temp.png', dpi=300, bbox_inches='tight')
+plt.close()
+
+# Chart 2: Boxplot
+plt.figure(figsize=(8, 6))
+sns.boxplot(y=nasa_annual['Temp_Anomaly'], color='lightcoral', width=0.4)
+plt.ylabel('Temperature Anomaly (C)', fontsize=12)
+plt.title('Boxplot of Annual Global Temperature Anomalies (1990-2014)', fontsize=14)
+plt.tight_layout()
+plt.savefig('chart2_boxplot_temp.png', dpi=300, bbox_inches='tight')
+plt.close()
+
+# Chart 3: Line chart 
+plt.figure(figsize=(12, 6))
+plt.plot(nasa_annual['Year'], nasa_annual['Temp_Anomaly'],
+         marker='o', color='darkred', linewidth=2, markersize=6)
+plt.xlabel('Year', fontsize=12)
+plt.ylabel('Temperature Anomaly (C)', fontsize=12)
+plt.title('Annual Global Temperature Anomalies (1990-2014)', fontsize=14)
+plt.grid(True, alpha=0.3)
+plt.tight_layout()
+plt.savefig('chart3_line_temp.png', dpi=300, bbox_inches='tight')
+plt.close()
+
+# Chart 4: CO2 vs Temp
+plt.figure(figsize=(10, 6))
+plt.scatter(joined['CO2'], joined['Temp_Anomaly'], color='green', alpha=0.7, s=100, edgecolor='black')
+z = np.polyfit(joined['CO2'], joined['Temp_Anomaly'], 1)
+p = np.poly1d(z)
+plt.plot(joined['CO2'], p(joined['CO2']), "r--", alpha=0.8, linewidth=2)
+corr_co2 = joined['CO2'].corr(joined['Temp_Anomaly'])
+plt.xlabel('CO2 Emissions (MMT CO2 Eq.)', fontsize=12)
+plt.ylabel('Temperature Anomaly (C)', fontsize=12)
+plt.title(f'CO2 Emissions vs. Temperature (1990-2014)\nCorrelation: r = {corr_co2:.3f}', fontsize=13)
+plt.grid(True, alpha=0.3)
+plt.tight_layout()
+plt.savefig('chart4_co2_temp.png', dpi=300, bbox_inches='tight')
+plt.close()
+
+# Chart 5: CH4 vs Temp
+plt.figure(figsize=(10, 6))
+plt.scatter(joined['CH4'], joined['Temp_Anomaly'], color='purple', alpha=0.7, s=100, edgecolor='black')
+z = np.polyfit(joined['CH4'], joined['Temp_Anomaly'], 1)
+p = np.poly1d(z)
+plt.plot(joined['CH4'], p(joined['CH4']), "r--", alpha=0.8, linewidth=2)
+corr_ch4 = joined['CH4'].corr(joined['Temp_Anomaly'])
+plt.xlabel('CH4 Emissions (MMT CO2 Eq.)', fontsize=12)
+plt.ylabel('Temperature Anomaly (C)', fontsize=12)
+plt.title(f'CH4 Emissions vs. Temperature (1990-2014)\nCorrelation: r = {corr_ch4:.3f}', fontsize=13)
+plt.grid(True, alpha=0.3)
+plt.tight_layout()
+plt.savefig('chart5_ch4_temp.png', dpi=300, bbox_inches='tight')
+plt.close()
+
+# Chart 6: Dual axis 
+fig, ax1 = plt.subplots(figsize=(12, 6))
+color1 = 'tab:blue'
+ax1.set_xlabel('Year', fontsize=12)
+ax1.set_ylabel('Total Emissions (MMT CO2 Eq.)', color=color1, fontsize=12)
+ax1.plot(joined['Year'], joined['Total Emissions'], color=color1, marker='o', linewidth=2, label='Total Emissions')
+ax1.tick_params(axis='y', labelcolor=color1)
+
+ax2 = ax1.twinx()
+color2 = 'tab:red'
+ax2.set_ylabel('Temperature Anomaly (C)', color=color2, fontsize=12)
+ax2.plot(joined['Year'], joined['Temp_Anomaly'], color=color2, marker='s', linewidth=2, linestyle='--', label='Temperature Anomaly')
+ax2.tick_params(axis='y', labelcolor=color2)
+
+plt.title('Total U.S. GHG Emissions vs. Global Temperature (1990-2014)', fontsize=13)
+fig.tight_layout()
+plt.savefig('chart6_total_temp.png', dpi=300, bbox_inches='tight')
+plt.close()
+
+# Chart 7: CO2 vs temperature (colored by year, 3 vars)
+plt.figure(figsize=(10, 6))
+sc = plt.scatter(joined['CO2'], joined['Temp_Anomaly'], c=joined['Year'], cmap='viridis', s=90, edgecolor='black')
+plt.colorbar(sc, label='Year')
+plt.xlabel('CO2 Emissions (MMT CO2 Eq.)'); plt.ylabel('Temperature Anomaly (C)')
+plt.title('CO2 vs. Temperature, Colored by Year (1990-2014)')
+plt.savefig('chart7_co2_temp_year.png', dpi=300, bbox_inches='tight')
+
+# Chart 8: correlation heatmap (5 vars)
+cols = ['CO2', 'CH4', 'HFCs', 'Total Emissions', 'Temp_Anomaly']
+plt.figure(figsize=(8, 6))
+sns.heatmap(joined[cols].corr(), annot=True, fmt='.2f', cmap='RdBu_r', center=0, vmin=-1, vmax=1)
+plt.title('Correlation Matrix of Emissions and Temperature (1990-2014)')
+plt.savefig('chart8_heatmap.png', dpi=300, bbox_inches='tight')
+
+# Chart 9: Missing values per col
+print(joined.isna().sum())
+plt.figure(figsize=(11, 5))
+joined.isna().sum().plot(kind='bar', color='steelblue')
+plt.ylabel('Number of missing years (out of 25)')
+plt.title('Missing Values by Column in the Joined Dataset')
+plt.xticks(rotation=45, ha='right')
+plt.savefig('chart9_missing_values.png', dpi=300, bbox_inches='tight')
+
+# Chart 10: CH4 & temperature trend in diff directions over time
+fig, (a1, a2) = plt.subplots(2, 1, sharex=True, figsize=(11, 7))
+a1.plot(joined['Year'], joined['CH4'], color='purple', marker='o'); a1.set_ylabel('CH4 (MMT CO2 Eq.)')
+a2.plot(joined['Year'], joined['Temp_Anomaly'], color='darkred', marker='o'); a2.set_ylabel('Temp Anomaly (C)')
+a2.set_xlabel('Year'); a1.set_title('CH4 Emissions and Global Temperature Over Time (1990-2014)')
+plt.savefig('chart10_trends.png', dpi=300, bbox_inches='tight')

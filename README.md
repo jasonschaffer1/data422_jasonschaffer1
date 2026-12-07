@@ -1,1 +1,2 @@
-# data422_jasonschaffer1
+# DATA422_TeamVan2
+Data422 Group Project
